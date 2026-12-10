@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ESP8266 디지털 시계</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --danger: #ef4444;
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      justify-content: center;
+      padding: 24px 16px;
+    }
+    .wrap { width: 100%; max-width: 440px; }
+    h1 { font-size: 1.35rem; margin: 0 0 16px; text-align: center; }
+    .card {
+      background: var(--card);
+      border-radius: 14px;
+      padding: 18px;
+      margin-bottom: 14px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.25);
+    }
+    .clock {
+      font-size: 2.3rem;
+      font-weight: 700;
+      letter-spacing: 1px;
+      text-align: center;
+    }
+    .date {
+      text-align: center;
+      color: var(--muted);
+      margin-top: 4px;
+      font-size: 0.95rem;
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .metric {
+      background: rgba(255,255,255,0.04);
+      border-radius: 10px;
+      padding: 12px;
+      text-align: center;
+    }
+    .metric .label { font-size: 0.8rem; color: var(--muted); }
+    .metric .val { font-size: 1.35rem; font-weight: 600; margin-top: 4px; }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    label { font-size: 0.95rem; }
+    input[type="text"], input[type="time"] {
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 1rem;
+    }
+    input[type="text"] { flex: 1; min-width: 0; }
+    input[type="checkbox"] {
+      width: 20px;
+      height: 20px;
+      accent-color: var(--accent);
+    }
+    .btns {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    button {
+      border: none;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      color: #0f172a;
+      background: var(--accent);
+    }
+    button.full { grid-column: 1 / -1; }
+    button.danger { background: var(--danger); color: #fff; }
+    button.secondary { background: #475569; color: #fff; }
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+    .badge.on { background: rgba(34,197,94,0.2); color: var(--ok); }
+    .badge.off { background: rgba(148,163,184,0.2); color: var(--muted); }
+    .badge.ring { background: rgba(239,68,68,0.25); color: #fca5a5; }
+    .msg {
+      text-align: center;
+      font-size: 0.88rem;
+      color: var(--accent);
+      min-height: 20px;
+      margin-top: 10px;
+    }
+    .meta {
+      text-align: center;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>ESP8266 디지털 시계</h1>
+
+    <div class="card" id="connCard">
+      <div class="row" style="margin-bottom:0;">
+        <input type="text" id="hostInput" placeholder="예: 192.168.0.10 또는 clock.local">
+        <button onclick="applyHost()">연결</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="clock" id="time">--:--:--</div>
+      <div class="date" id="date">연결 대기 중...</div>
+      <div class="metrics">
+        <div class="metric">
+          <div class="label">온도</div>
+          <div class="val" id="temp">--.- °C</div>
+        </div>
+        <div class="metric">
+          <div class="label">습도</div>
+          <div class="val" id="humi">--.- %</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <span>알람 상태</span>
+        <span id="alarmBadge" class="badge off">확인 중</span>
+      </div>
+      <div class="row">
+        <label for="alarmEnabled">알람 사용</label>
+        <input type="checkbox" id="alarmEnabled">
+      </div>
+      <div class="row">
+        <label for="alarmTime">알람 시간</label>
+        <input type="time" id="alarmTime" value="15:50">
+      </div>
+      <div class="btns">
+        <button class="full" onclick="saveAlarm()">알람 저장</button>
+        <button class="danger" onclick="stopAlarm()">알람 중지</button>
+        <button class="secondary" onclick="testBuzzer()">부저 테스트</button>
+      </div>
+      <div class="msg" id="msg"></div>
+    </div>
+
+    <div class="meta" id="netInfo">Wi-Fi 정보 불러오는 중...</div>
+  </div>
+
+  <script>
+    const isFile = location.protocol === 'file:';
+    let baseUrl = isFile
+      ? (localStorage.getItem('clock_host') || 'http://clock.local')
+      : '';
+    let lastServerAlarmKey = '';
+
+    if (isFile) {
+      document.getElementById('hostInput').value = baseUrl;
+    } else {
+      document.getElementById('connCard').style.display = 'none';
+    }
+
+    function pad(n) { return String(n).padStart(2, '0'); }
+
+    function showMsg(text) {
+      const el = document.getElementById('msg');
+      el.textContent = text;
+      setTimeout(() => { if (el.textContent === text) el.textContent = ''; }, 3000);
+    }
+
+    function applyHost() {
+      let v = document.getElementById('hostInput').value.trim();
+      if (!v) return;
+      if (!v.startsWith('http://') && !v.startsWith('https://')) {
+        v = 'http://' + v;
+      }
+      v = v.replace(/\/+$/, '');
+      baseUrl = v;
+      localStorage.setItem('clock_host', baseUrl);
+      lastServerAlarmKey = '';
+      showMsg(`대상 주소 변경: ${baseUrl}`);
+      fetchStatus();
+    }
+
+    async function fetchStatus() {
+      try {
+        const res = await fetch(`${baseUrl}/api/status`);
+        const d = await res.json();
+
+        document.getElementById('time').textContent = d.time;
+        document.getElementById('date').textContent = d.date;
+        document.getElementById('temp').textContent = (d.temp !== null ? d.temp.toFixed(1) : '--.-') + ' °C';
+        document.getElementById('humi').textContent = (d.humi !== null ? d.humi.toFixed(1) : '--.-') + ' %';
+        document.getElementById('netInfo').textContent = `Wi-Fi: ${d.ssid} (${d.ip})`;
+
+        const badge = document.getElementById('alarmBadge');
+        if (d.ringing) {
+          badge.textContent = `울리는 중 (${pad(d.alarmHour)}:${pad(d.alarmMinute)})`;
+          badge.className = 'badge ring';
+        } else if (d.alarmEnabled) {
+          badge.textContent = `활성화 (${pad(d.alarmHour)}:${pad(d.alarmMinute)})`;
+          badge.className = 'badge on';
+        } else {
+          badge.textContent = '비활성화';
+          badge.className = 'badge off';
+        }
+
+        const serverKey = `${d.alarmEnabled}-${d.alarmHour}-${d.alarmMinute}`;
+        if (serverKey !== lastServerAlarmKey) {
+          document.getElementById('alarmEnabled').checked = d.alarmEnabled;
+          document.getElementById('alarmTime').value = `${pad(d.alarmHour)}:${pad(d.alarmMinute)}`;
+          lastServerAlarmKey = serverKey;
+        }
+      } catch (e) {
+        document.getElementById('netInfo').textContent = `연결 실패 (${baseUrl || location.host})`;
+      }
+    }
+
+    async function saveAlarm() {
+      const timeVal = document.getElementById('alarmTime').value;
+      if (!timeVal) return showMsg('시간을 선택해 주세요.');
+      const [h, m] = timeVal.split(':');
+      const enabled = document.getElementById('alarmEnabled').checked ? '1' : '0';
+
+      const body = new URLSearchParams({ hour: h, minute: m, enabled });
+      const res = await fetch(`${baseUrl}/api/alarm`, { method: 'POST', body });
+      if (res.ok) {
+        showMsg(`알람이 ${h}:${m} (${enabled === '1' ? '켜짐' : '꺼짐'})으로 저장되었습니다.`);
+        fetchStatus();
+      } else {
+        showMsg('저장 실패');
+      }
+    }
+
+    async function stopAlarm() {
+      const res = await fetch(`${baseUrl}/api/alarm/stop`, { method: 'POST' });
+      if (res.ok) {
+        showMsg('알람을 중지하고 해제했습니다.');
+        fetchStatus();
+      }
+    }
+
+    async function testBuzzer() {
+      const res = await fetch(`${baseUrl}/api/buzzer/test`, { method: 'POST' });
+      if (res.ok) showMsg('부저 테스트 울림!');
+    }
+
+    fetchStatus();
+    setInterval(fetchStatus, 1000);
+  </script>
+</body>
+</html>
