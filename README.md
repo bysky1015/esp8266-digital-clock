@@ -2,6 +2,10 @@
 
 NodeMCU(ESP8266)에 I2C LCD, DHT11 온습도 센서, 부저를 연결해 현재 시간과 온습도를 출력하고, 웹 브라우저와 보드 버튼으로 알람을 제어할 수 있는 디지털 시계 프로젝트입니다.
 
+## 시연 영상
+
+- YouTube Shorts: https://youtube.com/shorts/ZG4Sud24rgs?si=SrJqo13_YEKm0nlw
+
 ---
 
 ## 1. 파일 구성
