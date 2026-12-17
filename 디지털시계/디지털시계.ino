@@ -257,6 +257,26 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       font-size: 0.8rem;
       color: var(--muted);
     }
+    details.help summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.95rem;
+      color: var(--accent);
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    details.help summary::-webkit-details-marker { display: none; }
+    details.help ul {
+      margin: 12px 0 0;
+      padding-left: 18px;
+      font-size: 0.86rem;
+      line-height: 1.6;
+      color: var(--muted);
+    }
+    details.help li { margin-bottom: 6px; }
+    details.help b { color: var(--text); }
   </style>
 </head>
 <body>
@@ -324,6 +344,19 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         <button onclick="startTimer()">타이머 시작</button>
         <button class="danger" onclick="stopTimer()">타이머 중지</button>
       </div>
+    </div>
+
+    <div class="card">
+      <details class="help">
+        <summary><span>사용 설명 / 도움말</span><span>▼</span></summary>
+        <ul>
+          <li><b>접속 주소</b>: LCD 부팅 시 표시되는 IP(예: <code>http://10.74.252.195</code>)로 접속하세요.</li>
+          <li><b>알람 설정</b>: <b>알람 사용</b> 체크 후 시간을 고르고 <b>알람 저장</b>을 누르면 재부팅 후에도 유지됩니다.</li>
+          <li><b>알람/타이머 중지</b>: 웹의 <b>중지</b> 버튼 또는 보드의 <b>FLASH</b> 버튼을 누르면 Wi-Fi 연결을 유지한 채 부저가 멈추고 알람이 해제됩니다. (<code>RST</code> 버튼은 보드 전체가 재부팅됩니다.)</li>
+          <li><b>타이머</b>: 프리셋 또는 분/초 입력 후 <b>타이머 시작</b>을 누르면 LCD 둘째 줄에 온습도와 번갈아 남은 시간이 표시됩니다.</li>
+          <li><b>부저 테스트</b>: <b>부저 테스트</b> 버튼으로 부저 동작을 바로 확인할 수 있습니다.</li>
+        </ul>
+      </details>
     </div>
 
     <div class="meta" id="netInfo">Wi-Fi 정보 불러오는 중...</div>
