@@ -106,6 +106,41 @@
       font-size: 0.8rem;
       font-weight: 600;
     }
+    .timer-disp {
+      font-size: 2rem;
+      font-weight: 700;
+      text-align: center;
+      margin: 6px 0 12px;
+      letter-spacing: 1px;
+      color: var(--accent);
+    }
+    .timer-inputs {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .timer-inputs input[type="number"] {
+      width: 68px;
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 1rem;
+      text-align: center;
+    }
+    .presets {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .presets button {
+      padding: 7px 4px;
+      font-size: 0.85rem;
+      background: #334155;
+      color: var(--text);
+    }
     .badge.on { background: rgba(34,197,94,0.2); color: var(--ok); }
     .badge.off { background: rgba(148,163,184,0.2); color: var(--muted); }
     .badge.ring { background: rgba(239,68,68,0.25); color: #fca5a5; }
@@ -168,6 +203,33 @@
         <button class="secondary" onclick="testBuzzer()">부저 테스트</button>
       </div>
       <div class="msg" id="msg"></div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <span>타이머 상태</span>
+        <span id="timerBadge" class="badge off">대기 중</span>
+      </div>
+      <div class="timer-disp" id="timerDisplay">00:00</div>
+      <div class="row">
+        <label>시간 설정</label>
+        <div class="timer-inputs">
+          <input type="number" id="timerMin" min="0" max="999" value="3">
+          <span>분</span>
+          <input type="number" id="timerSec" min="0" max="59" value="0">
+          <span>초</span>
+        </div>
+      </div>
+      <div class="presets">
+        <button type="button" onclick="setPreset(1, 0)">1분</button>
+        <button type="button" onclick="setPreset(3, 0)">3분</button>
+        <button type="button" onclick="setPreset(5, 0)">5분</button>
+        <button type="button" onclick="setPreset(10, 0)">10분</button>
+      </div>
+      <div class="btns">
+        <button onclick="startTimer()">타이머 시작</button>
+        <button class="danger" onclick="stopTimer()">타이머 중지</button>
+      </div>
     </div>
 
     <div class="meta" id="netInfo">Wi-Fi 정보 불러오는 중...</div>
@@ -237,6 +299,24 @@
           document.getElementById('alarmTime').value = `${pad(d.alarmHour)}:${pad(d.alarmMinute)}`;
           lastServerAlarmKey = serverKey;
         }
+
+        const tBadge = document.getElementById('timerBadge');
+        const tDisp = document.getElementById('timerDisplay');
+        const rem = d.timerRemaining || 0;
+        const mm = Math.floor(rem / 60);
+        const ss = rem % 60;
+        tDisp.textContent = `${pad(mm)}:${pad(ss)}`;
+
+        if (d.timerRinging) {
+          tBadge.textContent = '타이머 종료!';
+          tBadge.className = 'badge ring';
+        } else if (d.timerActive) {
+          tBadge.textContent = '작동 중';
+          tBadge.className = 'badge on';
+        } else {
+          tBadge.textContent = '대기 중';
+          tBadge.className = 'badge off';
+        }
       } catch (e) {
         document.getElementById('netInfo').textContent = `연결 실패 (${baseUrl || location.host})`;
       }
@@ -269,6 +349,35 @@
     async function testBuzzer() {
       const res = await fetch(`${baseUrl}/api/buzzer/test`, { method: 'POST' });
       if (res.ok) showMsg('부저 테스트 울림!');
+    }
+
+    function setPreset(m, s) {
+      document.getElementById('timerMin').value = m;
+      document.getElementById('timerSec').value = s;
+    }
+
+    async function startTimer() {
+      const m = parseInt(document.getElementById('timerMin').value, 10) || 0;
+      const s = parseInt(document.getElementById('timerSec').value, 10) || 0;
+      const total = m * 60 + s;
+      if (total <= 0) return showMsg('타이머 시간을 1초 이상 설정해 주세요.');
+
+      const body = new URLSearchParams({ seconds: String(total) });
+      const res = await fetch(`${baseUrl}/api/timer/start`, { method: 'POST', body });
+      if (res.ok) {
+        showMsg(`타이머를 ${pad(m)}:${pad(s)}로 시작했습니다.`);
+        fetchStatus();
+      } else {
+        showMsg('타이머 시작 실패');
+      }
+    }
+
+    async function stopTimer() {
+      const res = await fetch(`${baseUrl}/api/timer/stop`, { method: 'POST' });
+      if (res.ok) {
+        showMsg('타이머를 중지했습니다.');
+        fetchStatus();
+      }
     }
 
     fetchStatus();

@@ -11,8 +11,8 @@
 // ==========================================
 // 1. 핀 및 하드웨어 설정 (NodeMCU / Wemos D1 mini)
 // ==========================================
-constexpr uint8_t LCD_SDA_PIN = D2;
-constexpr uint8_t LCD_SCL_PIN = D1;
+constexpr uint8_t LCD_SDA_PIN = D1;
+constexpr uint8_t LCD_SCL_PIN = D2;
 constexpr uint8_t LCD_ADDR    = 0x27;
 constexpr uint8_t LCD_COLS    = 16;
 constexpr uint8_t LCD_ROWS    = 2;
@@ -68,6 +68,16 @@ struct AlarmConfig {
 };
 
 AlarmConfig alarmCfg;
+
+struct TimerConfig {
+  bool          active         = false;
+  bool          ringing        = false;
+  unsigned long endMs          = 0;
+  unsigned long ringStartMs    = 0;
+  uint32_t      ringDurationMs = 30000;
+};
+
+TimerConfig timerCfg;
 
 // ==========================================
 // 4. 객체 및 상태 변수
@@ -197,6 +207,41 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       font-size: 0.8rem;
       font-weight: 600;
     }
+    .timer-disp {
+      font-size: 2rem;
+      font-weight: 700;
+      text-align: center;
+      margin: 6px 0 12px;
+      letter-spacing: 1px;
+      color: var(--accent);
+    }
+    .timer-inputs {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .timer-inputs input[type="number"] {
+      width: 68px;
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 1rem;
+      text-align: center;
+    }
+    .presets {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .presets button {
+      padding: 7px 4px;
+      font-size: 0.85rem;
+      background: #334155;
+      color: var(--text);
+    }
     .badge.on { background: rgba(34,197,94,0.2); color: var(--ok); }
     .badge.off { background: rgba(148,163,184,0.2); color: var(--muted); }
     .badge.ring { background: rgba(239,68,68,0.25); color: #fca5a5; }
@@ -254,6 +299,33 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       <div class="msg" id="msg"></div>
     </div>
 
+    <div class="card">
+      <div class="row">
+        <span>타이머 상태</span>
+        <span id="timerBadge" class="badge off">대기 중</span>
+      </div>
+      <div class="timer-disp" id="timerDisplay">00:00</div>
+      <div class="row">
+        <label>시간 설정</label>
+        <div class="timer-inputs">
+          <input type="number" id="timerMin" min="0" max="999" value="3">
+          <span>분</span>
+          <input type="number" id="timerSec" min="0" max="59" value="0">
+          <span>초</span>
+        </div>
+      </div>
+      <div class="presets">
+        <button type="button" onclick="setPreset(1, 0)">1분</button>
+        <button type="button" onclick="setPreset(3, 0)">3분</button>
+        <button type="button" onclick="setPreset(5, 0)">5분</button>
+        <button type="button" onclick="setPreset(10, 0)">10분</button>
+      </div>
+      <div class="btns">
+        <button onclick="startTimer()">타이머 시작</button>
+        <button class="danger" onclick="stopTimer()">타이머 중지</button>
+      </div>
+    </div>
+
     <div class="meta" id="netInfo">Wi-Fi 정보 불러오는 중...</div>
   </div>
 
@@ -296,6 +368,24 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
           document.getElementById('alarmTime').value = `${pad(d.alarmHour)}:${pad(d.alarmMinute)}`;
           initializedForm = true;
         }
+
+        const tBadge = document.getElementById('timerBadge');
+        const tDisp = document.getElementById('timerDisplay');
+        const rem = d.timerRemaining || 0;
+        const mm = Math.floor(rem / 60);
+        const ss = rem % 60;
+        tDisp.textContent = `${pad(mm)}:${pad(ss)}`;
+
+        if (d.timerRinging) {
+          tBadge.textContent = '타이머 종료!';
+          tBadge.className = 'badge ring';
+        } else if (d.timerActive) {
+          tBadge.textContent = '작동 중';
+          tBadge.className = 'badge on';
+        } else {
+          tBadge.textContent = '대기 중';
+          tBadge.className = 'badge off';
+        }
       } catch (e) {
         console.error(e);
       }
@@ -328,6 +418,35 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     async function testBuzzer() {
       const res = await fetch('/api/buzzer/test', { method: 'POST' });
       if (res.ok) showMsg('부저 테스트 울림!');
+    }
+
+    function setPreset(m, s) {
+      document.getElementById('timerMin').value = m;
+      document.getElementById('timerSec').value = s;
+    }
+
+    async function startTimer() {
+      const m = parseInt(document.getElementById('timerMin').value, 10) || 0;
+      const s = parseInt(document.getElementById('timerSec').value, 10) || 0;
+      const total = m * 60 + s;
+      if (total <= 0) return showMsg('타이머 시간을 1초 이상 설정해 주세요.');
+
+      const body = new URLSearchParams({ seconds: String(total) });
+      const res = await fetch('/api/timer/start', { method: 'POST', body });
+      if (res.ok) {
+        showMsg(`타이머를 ${pad(m)}:${pad(s)}로 시작했습니다.`);
+        fetchStatus();
+      } else {
+        showMsg('타이머 시작 실패');
+      }
+    }
+
+    async function stopTimer() {
+      const res = await fetch('/api/timer/stop', { method: 'POST' });
+      if (res.ok) {
+        showMsg('타이머를 중지했습니다.');
+        fetchStatus();
+      }
     }
 
     fetchStatus();
@@ -450,10 +569,27 @@ void readDHT11() {
 void stopAlarm(bool clearAlarm = false) {
   alarmCfg.ringing = false;
   testBeepUntilMs  = 0;
-  setBuzzer(false);
+  if (!timerCfg.ringing) {
+    setBuzzer(false);
+  }
   if (clearAlarm) {
     alarmCfg.enabled = false;
     saveAlarmToEEPROM();
+  }
+}
+
+uint32_t getTimerRemainingSec() {
+  if (!timerCfg.active) return 0;
+  long diff = static_cast<long>(timerCfg.endMs - millis());
+  if (diff <= 0) return 0;
+  return static_cast<uint32_t>((diff + 999) / 1000);
+}
+
+void stopTimer() {
+  timerCfg.active  = false;
+  timerCfg.ringing = false;
+  if (!alarmCfg.ringing && testBeepUntilMs == 0) {
+    setBuzzer(false);
   }
 }
 
@@ -470,9 +606,15 @@ void handleFlashButton() {
 
   if (millis() - lastDebounceMs > 50 && reading != stableState) {
     stableState = reading;
-    if (stableState == LOW && alarmCfg.ringing) {
-      stopAlarm(true);
-      Serial.println("FLASH 버튼으로 알람 중지 및 해제");
+    if (stableState == LOW) {
+      if (alarmCfg.ringing) {
+        stopAlarm(true);
+        Serial.println("FLASH 버튼으로 알람 중지 및 해제");
+      }
+      if (timerCfg.ringing) {
+        stopTimer();
+        Serial.println("FLASH 버튼으로 타이머 알람 중지");
+      }
     }
   }
 }
@@ -498,6 +640,13 @@ void checkAndUpdateAlarm(const struct tm& timeinfo, bool timeValid) {
   }
 
   unsigned long nowMs = millis();
+  if (timerCfg.active && static_cast<long>(timerCfg.endMs - nowMs) <= 0) {
+    timerCfg.active      = false;
+    timerCfg.ringing     = true;
+    timerCfg.ringStartMs = nowMs;
+    Serial.println("타이머 종료! 알람 울림 시작");
+  }
+
   if (alarmCfg.ringing) {
     unsigned long elapsed = nowMs - alarmCfg.ringStartMs;
     if (elapsed >= alarmCfg.durationMs) {
@@ -506,6 +655,15 @@ void checkAndUpdateAlarm(const struct tm& timeinfo, bool timeValid) {
       return;
     }
     bool beepOn = ((elapsed / 500) % 2) == 0;
+    setBuzzer(beepOn);
+  } else if (timerCfg.ringing) {
+    unsigned long elapsed = nowMs - timerCfg.ringStartMs;
+    if (elapsed >= timerCfg.ringDurationMs) {
+      stopTimer();
+      Serial.println("타이머 알람 자동 종료");
+      return;
+    }
+    bool beepOn = ((elapsed / 250) % 2) == 0;
     setBuzzer(beepOn);
   } else if (testBeepUntilMs > 0) {
     if (nowMs < testBeepUntilMs) {
@@ -522,9 +680,15 @@ void handleSerialCommands() {
   String cmd = Serial.readStringUntil('\n');
   cmd.trim();
 
-  if (cmd.equalsIgnoreCase("STOP") && alarmCfg.ringing) {
-    stopAlarm(true);
-    Serial.println("시리얼 명령으로 알람 중지 및 해제");
+  if (cmd.equalsIgnoreCase("STOP")) {
+    if (alarmCfg.ringing) {
+      stopAlarm(true);
+      Serial.println("시리얼 명령으로 알람 중지 및 해제");
+    }
+    if (timerCfg.ringing) {
+      stopTimer();
+      Serial.println("시리얼 명령으로 타이머 알람 중지");
+    }
   }
 }
 
@@ -534,8 +698,10 @@ void updateDisplay(const struct tm& timeinfo, bool timeValid) {
 
   if (alarmCfg.ringing) {
     snprintf(line0, sizeof(line0), "!! ALARM %02d:%02d !", alarmCfg.hour, alarmCfg.minute);
+  } else if (timerCfg.ringing) {
+    snprintf(line0, sizeof(line0), "!! TIMER DONE !!");
   } else if (timeValid) {
-    char alarmMark = alarmCfg.enabled ? 'A' : ' ';
+    char alarmMark = alarmCfg.enabled ? 'A' : (timerCfg.active ? 'T' : ' ');
     snprintf(line0, sizeof(line0), "%02d/%02d %02d:%02d:%02d %c",
              timeinfo.tm_mon + 1, timeinfo.tm_mday,
              timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec, alarmMark);
@@ -543,7 +709,14 @@ void updateDisplay(const struct tm& timeinfo, bool timeValid) {
     snprintf(line0, sizeof(line0), "Time Syncing...");
   }
 
-  if (!isnan(currentTemp) && !isnan(currentHumi)) {
+  bool showTimerLine = timerCfg.active && ((millis() / 2000) % 2 == 1);
+  if (showTimerLine) {
+    uint32_t rem = getTimerRemainingSec();
+    uint32_t mm  = rem / 60;
+    uint32_t ss  = rem % 60;
+    snprintf(line1, sizeof(line1), "TIMER   %02lu:%02lu",
+             static_cast<unsigned long>(mm), static_cast<unsigned long>(ss));
+  } else if (!isnan(currentTemp) && !isnan(currentHumi)) {
     snprintf(line1, sizeof(line1), "T:%4.1fC  H:%4.1f%%", currentTemp, currentHumi);
   } else {
     snprintf(line1, sizeof(line1), "DHT11 Reading...");
@@ -581,15 +754,20 @@ void setupWebServer() {
     String ssidStr = (WiFi.status() == WL_CONNECTED) ? WiFi.SSID() : "Disconnected";
     String ipStr   = (WiFi.status() == WL_CONNECTED) ? WiFi.localIP().toString() : "0.0.0.0";
 
-    char json[256];
+    uint32_t timerRem = getTimerRemainingSec();
+    char json[384];
     snprintf(json, sizeof(json),
              "{\"time\":\"%s\",\"date\":\"%s\",\"temp\":%s,\"humi\":%s,"
              "\"alarmEnabled\":%s,\"alarmHour\":%u,\"alarmMinute\":%u,\"ringing\":%s,"
+             "\"timerActive\":%s,\"timerRinging\":%s,\"timerRemaining\":%lu,"
              "\"ssid\":\"%s\",\"ip\":\"%s\"}",
              timeStr, dateStr, tempStr.c_str(), humiStr.c_str(),
              alarmCfg.enabled ? "true" : "false",
              alarmCfg.hour, alarmCfg.minute,
              alarmCfg.ringing ? "true" : "false",
+             timerCfg.active ? "true" : "false",
+             timerCfg.ringing ? "true" : "false",
+             static_cast<unsigned long>(timerRem),
              ssidStr.c_str(), ipStr.c_str());
 
     server.send(200, "application/json", json);
@@ -634,10 +812,33 @@ void setupWebServer() {
   });
 
   server.on("/api/buzzer/test", HTTP_POST, []() {
-    if (!alarmCfg.ringing) {
+    if (!alarmCfg.ringing && !timerCfg.ringing) {
       testBeepUntilMs = millis() + 800;
     }
     Serial.println("웹에서 부저 테스트");
+    server.send(200, "application/json", "{\"ok\":true}");
+  });
+
+  server.on("/api/timer/start", HTTP_POST, []() {
+    if (!server.hasArg("seconds")) {
+      server.send(400, "application/json", "{\"ok\":false,\"error\":\"missing seconds\"}");
+      return;
+    }
+    long sec = server.arg("seconds").toInt();
+    if (sec < 1 || sec > 86400) {
+      server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid seconds\"}");
+      return;
+    }
+    timerCfg.active  = true;
+    timerCfg.ringing = false;
+    timerCfg.endMs   = millis() + static_cast<unsigned long>(sec) * 1000UL;
+    Serial.printf("타이머 시작: %ld초\n", sec);
+    server.send(200, "application/json", "{\"ok\":true}");
+  });
+
+  server.on("/api/timer/stop", HTTP_POST, []() {
+    stopTimer();
+    Serial.println("웹에서 타이머 중지");
     server.send(200, "application/json", "{\"ok\":true}");
   });
 
@@ -664,8 +865,9 @@ void setup() {
   pinMode(FLASH_BTN_PIN, INPUT_PULLUP);
   setBuzzer(false);
 
-  Wire.begin(LCD_SDA_PIN, LCD_SCL_PIN);
   lcd.init();
+  Wire.begin(LCD_SDA_PIN, LCD_SCL_PIN);
+  lcd.begin(LCD_COLS, LCD_ROWS);
   lcd.backlight();
 
   dht.begin();
